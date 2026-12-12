@@ -1,0 +1,350 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required, immutable, == userId)
+    //   - name: string (required, 2..80 chars)
+    //   - email: string (required, valid email, <= 120 chars)
+    //   - role: string (required, in ['admin', 'gestor', 'operador', 'auditor', 'pendente'])
+    //   - entidadeId: string (required, 1..60 chars, 'all' or entidade doc ID)
+    //   - active: bool (required)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp (required)
+    //
+    // Collection: entidades
+    // Document ID: {entidadeId}
+    // Fields:
+    //   - nome: string (required, 2..120 chars)
+    //   - sigla: string (required, 2..20 chars)
+    //   - cnpj: string (required, 14..18 chars)
+    //   - ativa: bool (required)
+    //   - createdByUid: string (required, immutable)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp (required)
+    //
+    // Collection: licitacoes
+    // Document ID: {licitacaoId}
+    // Fields:
+    //   - entidadeId: string (required, 1..60 chars)
+    //   - entidadeNome: string (required, 2..120 chars)
+    //   - numeroProcesso: string (required, 2..40 chars)
+    //   - ano: int (required, 2000..2100)
+    //   - modalidade: string (required, enum)
+    //   - status: string (required, enum)
+    //   - fornecedorNome: string (required, 0..150 chars)
+    //   - fornecedorCnpj: string (required, 0..18 chars)
+    //   - numeroContrato: string (required, 0..40 chars)
+    //   - vencimentoVigencia: timestamp or null (required key)
+    //   - valorEstimado: number (required, >= 0)
+    //   - valorHomologado: number (required, >= 0)
+    //   - dataAbertura: timestamp or null (required key)
+    //   - dataHomologacao: timestamp or null (required key)
+    //   - objeto: string (required, 5..3000 chars)
+    //   - observacoes: string (required, 0..3000 chars)
+    //   - anexoUrl: string (required, 0..500 chars; empty or http/https URL)
+    //   - anexoNome: string (required, 0..180 chars)
+    //   - createdByUid: string (required, immutable)
+    //   - createdByName: string (required, 1..80 chars, immutable)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedByUid: string (required)
+    //   - updatedByName: string (required, 1..80 chars)
+    //   - updatedAt: timestamp (required)
+    //
+    // Subcollection: licitacoes/{licitacaoId}/anexos/{anexoId}
+    // Fields:
+    //   - nome: string (required, 1..180 chars)
+    //   - url: string (required, http/https URL, <= 500 chars)
+    //   - origem: string (required, in ['google_drive', 'url', 'storage'])
+    //   - tamanhoBytes: int (required, >= 0)
+    //   - createdByUid: string (required, immutable)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: auditoria_logs
+    // Document ID: {logId}
+    // Fields:
+    //   - modulo: string (required, 2..40 chars)
+    //   - acao: string (required, in ['CREATE', 'UPDATE', 'DELETE', 'LOGIN'])
+    //   - registroId: string (required, 1..80 chars)
+    //   - resumo: string (required, 2..300 chars)
+    //   - usuarioUid: string (required, == auth.uid)
+    //   - usuarioNome: string (required, 1..80 chars)
+    //   - createdAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasUserProfile() {
+      return isAuthenticated() && exists(userDocPath());
+    }
+
+    function currentUserData() {
+      return get(userDocPath()).data;
+    }
+
+    function isActiveStaff() {
+      return hasUserProfile() &&
+        currentUserData().active == true &&
+        currentUserData().role in ['admin', 'gestor', 'operador', 'auditor'];
+    }
+
+    function isAdmin() {
+      return hasUserProfile() &&
+        currentUserData().active == true &&
+        currentUserData().role == 'admin';
+    }
+
+    function isGestor() {
+      return hasUserProfile() &&
+        currentUserData().active == true &&
+        currentUserData().role == 'gestor';
+    }
+
+    function canEditLicitacoes() {
+      return hasUserProfile() &&
+        currentUserData().active == true &&
+        currentUserData().role in ['admin', 'gestor', 'operador'];
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 120 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidOptionalUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url == "" || url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidRequiredUrl(url) {
+      return url is string &&
+        url.size() >= 8 &&
+        url.size() <= 500 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isNullableTimestamp(value) {
+      return value == null || value is timestamp;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      let allowed = [
+        'uid', 'name', 'email', 'role', 'entidadeId',
+        'active', 'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(allowed) &&
+        hasOnlyAllowedFields(allowed) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        isValidEmail(data.email) &&
+        data.role in ['admin', 'gestor', 'operador', 'auditor', 'pendente'] &&
+        data.entidadeId is string && data.entidadeId.size() >= 1 && data.entidadeId.size() <= 60 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEntidade(data) {
+      let allowed = [
+        'nome', 'sigla', 'cnpj', 'ativa',
+        'createdByUid', 'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(allowed) &&
+        hasOnlyAllowedFields(allowed) &&
+        data.nome is string && data.nome.size() >= 2 && data.nome.size() <= 120 &&
+        data.sigla is string && data.sigla.size() >= 2 && data.sigla.size() <= 20 &&
+        data.cnpj is string && data.cnpj.size() >= 14 && data.cnpj.size() <= 18 &&
+        data.ativa is bool &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLicitacao(data) {
+      let allowed = [
+        'entidadeId', 'entidadeNome', 'numeroProcesso', 'ano',
+        'modalidade', 'status', 'fornecedorNome', 'fornecedorCnpj',
+        'numeroContrato', 'vencimentoVigencia', 'valorEstimado',
+        'valorHomologado', 'dataAbertura', 'dataHomologacao',
+        'objeto', 'observacoes', 'anexoUrl', 'anexoNome',
+        'createdByUid', 'createdByName', 'createdAt',
+        'updatedByUid', 'updatedByName', 'updatedAt'
+      ];
+      return hasRequiredFields(allowed) &&
+        hasOnlyAllowedFields(allowed) &&
+        data.entidadeId is string && data.entidadeId.size() >= 1 && data.entidadeId.size() <= 60 &&
+        data.entidadeNome is string && data.entidadeNome.size() >= 2 && data.entidadeNome.size() <= 120 &&
+        data.numeroProcesso is string && data.numeroProcesso.size() >= 2 && data.numeroProcesso.size() <= 40 &&
+        data.ano is int && data.ano >= 2000 && data.ano <= 2100 &&
+        data.modalidade in [
+          'Concorrência', 'Pregão Eletrônico', 'Dispensa de Licitação',
+          'Inexigibilidade', 'Diálogo Competitivo', 'Leilão', 'Concurso'
+        ] &&
+        data.status in [
+          'Em Andamento', 'Homologado', 'Concluído',
+          'Suspenso', 'Revogado', 'Cancelado'
+        ] &&
+        data.fornecedorNome is string && data.fornecedorNome.size() <= 150 &&
+        data.fornecedorCnpj is string && data.fornecedorCnpj.size() <= 18 &&
+        data.numeroContrato is string && data.numeroContrato.size() <= 40 &&
+        isNullableTimestamp(data.vencimentoVigencia) &&
+        data.valorEstimado is number && data.valorEstimado >= 0 &&
+        data.valorHomologado is number && data.valorHomologado >= 0 &&
+        isNullableTimestamp(data.dataAbertura) &&
+        isNullableTimestamp(data.dataHomologacao) &&
+        data.objeto is string && data.objeto.size() >= 5 && data.objeto.size() <= 3000 &&
+        data.observacoes is string && data.observacoes.size() <= 3000 &&
+        isValidOptionalUrl(data.anexoUrl) &&
+        data.anexoNome is string && data.anexoNome.size() <= 180 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnexo(data) {
+      let allowed = [
+        'nome', 'url', 'origem', 'tamanhoBytes', 'createdByUid', 'createdAt'
+      ];
+      return hasRequiredFields(allowed) &&
+        hasOnlyAllowedFields(allowed) &&
+        data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 180 &&
+        isValidRequiredUrl(data.url) &&
+        data.origem in ['google_drive', 'url', 'storage'] &&
+        data.tamanhoBytes is int && data.tamanhoBytes >= 0 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      let allowed = [
+        'modulo', 'acao', 'registroId', 'resumo',
+        'usuarioUid', 'usuarioNome', 'createdAt'
+      ];
+      return hasRequiredFields(allowed) &&
+        hasOnlyAllowedFields(allowed) &&
+        data.modulo is string && data.modulo.size() >= 2 && data.modulo.size() <= 40 &&
+        data.acao in ['CREATE', 'UPDATE', 'DELETE', 'LOGIN'] &&
+        data.registroId is string && data.registroId.size() >= 1 && data.registroId.size() <= 80 &&
+        data.resumo is string && data.resumo.size() >= 2 && data.resumo.size() <= 300 &&
+        data.usuarioUid == request.auth.uid &&
+        data.usuarioNome is string && data.usuarioNome.size() >= 1 && data.usuarioNome.size() <= 80 &&
+        data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() &&
+        isValidUser(request.resource.data) &&
+        request.resource.data.uid == userId &&
+        (
+          (isOwner(userId) &&
+           request.resource.data.role == 'pendente' &&
+           request.resource.data.active == false) ||
+          isAdmin()
+        );
+      allow update: if isAuthenticated() &&
+        isValidUser(request.resource.data) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+        (
+          (isOwner(userId) &&
+           request.resource.data.role == resource.data.role &&
+           request.resource.data.active == resource.data.active &&
+           request.resource.data.entidadeId == resource.data.entidadeId) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /entidades/{entidadeId} {
+      allow read: if isActiveStaff();
+      allow create: if isAdmin() &&
+        isValidEntidade(request.resource.data) &&
+        request.resource.data.createdByUid == request.auth.uid;
+      allow update: if isAdmin() &&
+        isValidEntidade(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdByUid', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /licitacoes/{licitacaoId} {
+      allow read: if isActiveStaff();
+      allow create: if canEditLicitacoes() &&
+        isValidLicitacao(request.resource.data) &&
+        request.resource.data.createdByUid == request.auth.uid &&
+        request.resource.data.updatedByUid == request.auth.uid;
+      allow update: if canEditLicitacoes() &&
+        isValidLicitacao(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdByUid', 'createdByName', 'createdAt']) &&
+        request.resource.data.updatedByUid == request.auth.uid;
+      allow delete: if isAdmin() || isGestor();
+
+      match /anexos/{anexoId} {
+        allow read: if isActiveStaff();
+        allow create: if canEditLicitacoes() &&
+          exists(/databases/$(database)/documents/licitacoes/$(licitacaoId)) &&
+          isValidAnexo(request.resource.data) &&
+          request.resource.data.createdByUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isAdmin() || isGestor();
+      }
+    }
+
+    match /auditoria_logs/{logId} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() &&
+        isValidAuditLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "950652052422",
+    "project_id": "gmi-gestaomunicipal",
+    "storage_bucket": "gmi-gestaomunicipal.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:950652052422:android:bbfee37231beb21ba248c7",
+        "android_client_info": {
+          "package_name": "br.com.gmi.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCjbiqv7tfdyxsB0YUHLJOyj6DY_w2WpJU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
