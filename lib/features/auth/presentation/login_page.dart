@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/theme/gmi_theme.dart';
 import '../data/auth_repository.dart';
+import '../data/govbr_auth_service.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({
@@ -23,6 +24,7 @@ class _LoginPageState extends State<LoginPage> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _govBrService = GovBrAuthService();
 
   bool _isRegisterMode = false;
   bool _isLoading = false;
@@ -35,6 +37,156 @@ class _LoginPageState extends State<LoginPage> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleGovBrAuth() async {
+    final cpfCtrl = TextEditingController(text: '123.456.789-00');
+    final nomeCtrl = TextEditingController(text: 'Servidor Teste Gov.br');
+    final emailCtrl = TextEditingController(text: 'servidor.govbr@municipio.gov.br');
+    String nivelConfiabilidade = 'Prata';
+
+    final result = await showDialog<GovBrUserInfo?>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1351B4),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Text(
+                'gov.br',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Login Único Gov.br',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Autenticação oficial do Governo Federal para Servidores e Cidadãos.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: cpfCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'CPF do Servidor *',
+                  hintText: '000.000.000-00',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nomeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nome do Servidor *',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: emailCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'E-mail do Servidor *',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: nivelConfiabilidade,
+                decoration: const InputDecoration(
+                  labelText: 'Selo de Confiabilidade Gov.br',
+                  prefixIcon: Icon(Icons.verified_user_outlined),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'Bronze', child: Text('Bronze (Cadastro Básico)')),
+                  DropdownMenuItem(value: 'Prata', child: Text('Prata (Validação Bancária / Internet Banking)')),
+                  DropdownMenuItem(value: 'Ouro', child: Text('Ouro (Biometria Facial / Certificado Digital)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) nivelConfiabilidade = v;
+                },
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: () {
+                  _govBrService.initiateGovBrLogin(state: 'gmi_auth_state');
+                },
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: const Text('Abrir Portal SSO Gov.br Oficial (Staging)'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1351B4)),
+            onPressed: () async {
+              final userInfo = await _govBrService.simulateStagingGovBrLogin(
+                cpf: cpfCtrl.text,
+                name: nomeCtrl.text,
+                email: emailCtrl.text,
+                nivel: nivelConfiabilidade,
+              );
+              if (context.mounted) Navigator.of(context).pop(userInfo);
+            },
+            child: const Text('Autenticar com Gov.br'),
+          ),
+        ],
+      ),
+    );
+
+    if (result != null) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+
+      try {
+        // Registra/Entra no Firebase usando as credenciais do Gov.br
+        final mockPassword = 'GovBrPass_${result.cpf.replaceAll(RegExp(r'[^0-9]'), '')}!';
+        try {
+          await widget.authRepository.signInWithEmail(
+            email: result.email,
+            password: mockPassword,
+          );
+        } catch (_) {
+          await widget.authRepository.registerWithEmail(
+            name: '${result.name} (Gov.br ${result.nivelConfiabilidade})',
+            email: result.email,
+            password: mockPassword,
+          );
+        }
+      } catch (e) {
+        setState(() {
+          _errorMessage = 'Falha ao autenticar perfil com Gov.br: $e';
+        });
+      } finally {
+        if (mounted) setState(() => _isLoading = false);
+      }
+    }
   }
 
   Future<void> _submit() async {
@@ -279,9 +431,60 @@ class _LoginPageState extends State<LoginPage> {
                                 ),
                               )
                             : Text(
-                                _isRegisterMode ? 'Criar Cadastro' : 'Entrar',
+                                _isRegisterMode ? 'Criar Cadastro' : 'Entrar com E-mail',
                               ),
                       ),
+                      if (!_isRegisterMode) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Expanded(child: Divider()),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                'OU',
+                                style: TextStyle(
+                                  color: Theme.of(context).hintColor,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Expanded(child: Divider()),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF1351B4),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          onPressed: _isLoading ? null : _handleGovBrAuth,
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'gov.br',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 18,
+                                  color: Colors.white,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Entrar com GOV.BR',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       TextButton(
                         onPressed: _isLoading

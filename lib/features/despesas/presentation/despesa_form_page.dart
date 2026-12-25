@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../../core/models/cnd_regularidade.dart';
 import '../../../core/models/user_profile.dart';
+import '../../../core/services/cnpj_lookup_service.dart';
+import '../../../core/services/ocr_document_analyzer_service.dart';
 import '../../../core/storage/document_uploader_widget.dart';
 import '../../../core/theme/gmi_theme.dart';
+import '../../../core/widgets/cnd_regularidade_widget.dart';
 import '../../licitacoes/data/licitacoes_repository.dart';
 import '../../licitacoes/domain/licitacao.dart';
 import '../data/despesas_repository.dart';
@@ -88,6 +92,61 @@ class _DespesaFormPageState extends State<DespesaFormPage> {
     _status = item?.status ?? DespesaStatus.all.first;
     _dataEmissao = item?.dataEmissao;
     _dataVencimento = item?.dataVencimento;
+
+    final now = DateTime.now();
+    _cndData = CndRegularidade(
+      cndFederalValidade: now.add(const Duration(days: 120)),
+      cndFgtsValidade: now.add(const Duration(days: 30)),
+      cndtTrabalhistaValidade: now.add(const Duration(days: 180)),
+      cndEstadualMunicipalValidade: now.add(const Duration(days: 60)),
+    );
+  }
+
+  late CndRegularidade _cndData;
+  bool _isConsultingCnpj = false;
+
+  Future<void> _consultarCnpj() async {
+    final rawCnpj = _cnpjCpfController.text.trim();
+    if (rawCnpj.replaceAll(RegExp(r'[^0-9]'), '').length != 14) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Informe um CNPJ válido de 14 dígitos para consultar na Receita Federal.')),
+      );
+      return;
+    }
+
+    setState(() => _isConsultingCnpj = true);
+    final service = CnpjLookupService();
+    final result = await service.consultCnpj(rawCnpj);
+    setState(() => _isConsultingCnpj = false);
+
+    if (result != null) {
+      setState(() {
+        if (result.razaoSocial.isNotEmpty) {
+          _fornecedorController.text = result.razaoSocial;
+        }
+      });
+
+      if (mounted) {
+        final isAtiva = result.isAtiva;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: isAtiva ? GmiColors.success : GmiColors.danger,
+            content: Text(
+              isAtiva
+                  ? '✨ CNPJ VÁLIDO & ATIVO NA RECEITA FEDERAL!\n${result.razaoSocial} (${result.municipio}/${result.uf})'
+                  : '⚠️ ATENÇÃO: CNPJ CONSTA COMO ${result.situacaoCadastral.toUpperCase()} NA RECEITA FEDERAL!',
+            ),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível consultar os dados do CNPJ na Receita Federal.')),
+        );
+      }
+    }
   }
 
   @override
@@ -403,9 +462,20 @@ class _DespesaFormPageState extends State<DespesaFormPage> {
                               flex: 1,
                               child: TextFormField(
                                 controller: _cnpjCpfController,
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   labelText: 'CNPJ / CPF do Credor *',
                                   hintText: '00.000.000/0001-00',
+                                  suffixIcon: IconButton(
+                                    icon: _isConsultingCnpj
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.search, color: GmiColors.primaryBlue),
+                                    onPressed: _isConsultingCnpj ? null : _consultarCnpj,
+                                    tooltip: 'Consultar CNPJ na Receita Federal',
+                                  ),
                                 ),
                                 validator: (v) => (v?.trim().length ?? 0) < 11 ? 'Documento inválido' : null,
                               ),
@@ -419,6 +489,11 @@ class _DespesaFormPageState extends State<DespesaFormPage> {
                             labelText: 'Centro de Custo / Unidade Gestora',
                             hintText: 'Ex: Fundo Municipal de Saúde / Secretaria de Obras',
                           ),
+                        ),
+                        const SizedBox(height: 20),
+                        CndRegularidadeWidget(
+                          cndData: _cndData,
+                          onChanged: (updated) => setState(() => _cndData = updated),
                         ),
                       ],
                     ),
@@ -539,6 +614,51 @@ class _DespesaFormPageState extends State<DespesaFormPage> {
                           label: 'COMPROVANTE / NOTA FISCAL (GED NO FIREBASE STORAGE)',
                           initialUrl: _anexoUrlController.text,
                           initialFileName: _anexoNomeController.text,
+                          onFilePicked: (file) async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final analyzer = OcrDocumentAnalyzerService();
+                            final extracted = await analyzer.analyzeDespesaPdf(file: file);
+                            setState(() {
+                              if (extracted.numeroEmpenho != null && _empenhoController.text.isEmpty) {
+                                _empenhoController.text = extracted.numeroEmpenho!;
+                              }
+                              if (extracted.fornecedorNome != null && _fornecedorController.text.isEmpty) {
+                                _fornecedorController.text = extracted.fornecedorNome!;
+                              }
+                              if (extracted.fornecedorCnpjCpf != null && _cnpjCpfController.text.isEmpty) {
+                                _cnpjCpfController.text = extracted.fornecedorCnpjCpf!;
+                              }
+                              if (extracted.valorEmpenhado != null && _valorEmpenhadoController.text.isEmpty) {
+                                _valorEmpenhadoController.text = extracted.valorEmpenhado!.toStringAsFixed(2);
+                              }
+                              if (extracted.valorLiquidado != null && _valorLiquidadoController.text.isEmpty) {
+                                _valorLiquidadoController.text = extracted.valorLiquidado!.toStringAsFixed(2);
+                              }
+                              if (extracted.valorPago != null && _valorPagoController.text.isEmpty) {
+                                _valorPagoController.text = extracted.valorPago!.toStringAsFixed(2);
+                              }
+                              if (extracted.descricaoHist != null && _descricaoHistController.text.isEmpty) {
+                                _descricaoHistController.text = extracted.descricaoHist!;
+                              }
+                              if (extracted.centroDeCusto != null && _centroCustoController.text.isEmpty) {
+                                _centroCustoController.text = extracted.centroDeCusto!;
+                              }
+                              if (extracted.dataEmissao != null) {
+                                _dataEmissao = extracted.dataEmissao;
+                              }
+                              if (extracted.dataVencimento != null) {
+                                _dataVencimento = extracted.dataVencimento;
+                              }
+                            });
+                            if (mounted) {
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('✨ Dados da nota fiscal/empenho extraídos e preenchidos automaticamente pela Inteligência Artificial!'),
+                                  duration: Duration(seconds: 4),
+                                ),
+                              );
+                            }
+                          },
                           onUploaded: (res) {
                             setState(() {
                               _anexoUrlController.text = res.downloadUrl;

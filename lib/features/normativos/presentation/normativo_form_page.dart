@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../core/models/user_profile.dart';
+import '../../../core/services/ocr_document_analyzer_service.dart';
 import '../../../core/storage/document_uploader_widget.dart';
 import '../../../core/theme/gmi_theme.dart';
 import '../../licitacoes/data/licitacoes_repository.dart';
@@ -389,6 +390,33 @@ class _NormativoFormPageState extends State<NormativoFormPage> {
                           label: 'DIÁRIO OFICIAL / PUBLICAÇÃO NORMATIVA (GED NO FIREBASE STORAGE)',
                           initialUrl: _anexoUrlController.text,
                           initialFileName: _anexoNomeController.text,
+                          onFilePicked: (file) async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final analyzer = OcrDocumentAnalyzerService();
+                            final extracted = await analyzer.analyzeNormativoPdf(file: file);
+                            setState(() {
+                              if (extracted.numero != null && _numeroController.text.isEmpty) {
+                                _numeroController.text = extracted.numero!;
+                              }
+                              if (extracted.tipo != null) {
+                                _tipo = extracted.tipo!;
+                              }
+                              if (extracted.ementa != null && _ementaController.text.isEmpty) {
+                                _ementaController.text = extracted.ementa!;
+                              }
+                              if (extracted.autor != null && _autorController.text.isEmpty) {
+                                _autorController.text = extracted.autor!;
+                              }
+                            });
+                            if (mounted) {
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('✨ Dados do Diário Oficial extraídos e preenchidos automaticamente pela Inteligência Artificial!'),
+                                  duration: Duration(seconds: 4),
+                                ),
+                              );
+                            }
+                          },
                           onUploaded: (res) {
                             setState(() {
                               _anexoUrlController.text = res.downloadUrl;

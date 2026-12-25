@@ -3,6 +3,9 @@ import 'package:intl/intl.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/theme/gmi_theme.dart';
 import '../../../core/utils/csv_exporter.dart';
+import '../../../core/utils/document_launcher.dart';
+import '../../../core/utils/gmi_document_pdf_generator.dart';
+import '../../../core/widgets/gmi_compact_date_range_picker.dart';
 import '../data/licitacoes_repository.dart';
 import '../domain/licitacao.dart';
 import 'licitacao_form_page.dart';
@@ -31,11 +34,23 @@ class _LicitacoesPageState extends State<LicitacoesPage> {
 
   int _selectedTab = 0; // 0 = Processos, 1 = Notificações
   String _statusFilter = 'Todos';
+  DateTimeRange? _selectedDateRange;
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDateRange() async {
+    final picked = await showGmiCompactDateRangePicker(
+      context: context,
+      initialRange: _selectedDateRange,
+    );
+
+    if (picked != null) {
+      setState(() => _selectedDateRange = picked);
+    }
   }
 
   Future<void> _openForm({Licitacao? existing}) async {
@@ -159,11 +174,19 @@ class _LicitacoesPageState extends State<LicitacoesPage> {
                 _DetailLine('Objeto', item.objeto),
                 if (item.observacoes.isNotEmpty)
                   _DetailLine('Observações', item.observacoes),
-                if (item.anexoUrl.isNotEmpty)
-                  _DetailLine(
-                    'Anexo',
-                    '${item.anexoNome.isNotEmpty ? item.anexoNome : "Documento"}\n${item.anexoUrl}',
+                if (item.anexoUrl.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    onPressed: () => DocumentLauncher.openUrl(item.anexoUrl),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: Text(
+                      item.anexoNome.isNotEmpty
+                          ? 'Abrir PDF: ${item.anexoNome}'
+                          : 'Visualizar / Baixar Documento PDF',
+                    ),
                   ),
+                  const SizedBox(height: 10),
+                ],
                 _DetailLine('Criado por', item.createdByName),
                 _DetailLine('Última edição', item.updatedByName),
               ],
@@ -171,6 +194,11 @@ class _LicitacoesPageState extends State<LicitacoesPage> {
           ),
         ),
         actions: [
+          ElevatedButton.icon(
+            onPressed: () => GmiDocumentPdfGenerator.generateAndPrintLicitacaoPdf(licitacao: item),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Imprimir Extrato Oficial (PDF)'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Fechar'),
@@ -200,6 +228,12 @@ class _LicitacoesPageState extends State<LicitacoesPage> {
         final filtered = baseList.where((item) {
           if (_statusFilter != 'Todos' && item.status != _statusFilter) {
             return false;
+          }
+          final dateToCompare = item.dataAbertura ?? item.createdAt;
+          if (_selectedDateRange != null && dateToCompare != null) {
+            final inRange = dateToCompare.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) &&
+                dateToCompare.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
+            if (!inRange) return false;
           }
           if (query.isEmpty) return true;
           return item.numeroProcesso.toLowerCase().contains(query) ||
@@ -316,6 +350,26 @@ class _LicitacoesPageState extends State<LicitacoesPage> {
                       },
                     ),
                   ),
+                  if (_selectedDateRange == null)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: _pickDateRange,
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: const Text('Período'),
+                    )
+                  else
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: const Icon(Icons.calendar_today, size: 14, color: GmiColors.primaryBlue),
+                      label: Text(
+                        '${_dateFormat.format(_selectedDateRange!.start)} - ${_dateFormat.format(_selectedDateRange!.end)}',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                      ),
+                      onDeleted: () => setState(() => _selectedDateRange = null),
+                    ),
                 ],
               ),
               const SizedBox(height: 16),

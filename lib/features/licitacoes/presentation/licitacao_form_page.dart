@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../../core/models/cnd_regularidade.dart';
 import '../../../core/models/user_profile.dart';
+import '../../../core/services/cnpj_lookup_service.dart';
+import '../../../core/services/ocr_document_analyzer_service.dart';
 import '../../../core/storage/document_uploader_widget.dart';
 import '../../../core/theme/gmi_theme.dart';
+import '../../../core/widgets/cnd_regularidade_widget.dart';
 import '../data/licitacoes_repository.dart';
 import '../domain/licitacao.dart';
 
@@ -87,6 +91,61 @@ class _LicitacaoFormPageState extends State<LicitacaoFormPage> {
     _vencimentoVigencia = item?.vencimentoVigencia;
     _dataAbertura = item?.dataAbertura;
     _dataHomologacao = item?.dataHomologacao;
+
+    final now = DateTime.now();
+    _cndData = CndRegularidade(
+      cndFederalValidade: now.add(const Duration(days: 120)),
+      cndFgtsValidade: now.add(const Duration(days: 30)),
+      cndtTrabalhistaValidade: now.add(const Duration(days: 180)),
+      cndEstadualMunicipalValidade: now.add(const Duration(days: 60)),
+    );
+  }
+
+  late CndRegularidade _cndData;
+  bool _isConsultingCnpj = false;
+
+  Future<void> _consultarCnpj() async {
+    final rawCnpj = _cnpjController.text.trim();
+    if (rawCnpj.replaceAll(RegExp(r'[^0-9]'), '').length != 14) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Informe um CNPJ válido de 14 dígitos para consultar na Receita Federal.')),
+      );
+      return;
+    }
+
+    setState(() => _isConsultingCnpj = true);
+    final service = CnpjLookupService();
+    final result = await service.consultCnpj(rawCnpj);
+    setState(() => _isConsultingCnpj = false);
+
+    if (result != null) {
+      setState(() {
+        if (result.razaoSocial.isNotEmpty) {
+          _fornecedorController.text = result.razaoSocial;
+        }
+      });
+
+      if (mounted) {
+        final isAtiva = result.isAtiva;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: isAtiva ? GmiColors.success : GmiColors.danger,
+            content: Text(
+              isAtiva
+                  ? '✨ CNPJ VÁLIDO & ATIVO NA RECEITA FEDERAL!\n${result.razaoSocial} (${result.municipio}/${result.uf})'
+                  : '⚠️ ATENÇÃO: CNPJ CONSTA COMO ${result.situacaoCadastral.toUpperCase()} NA RECEITA FEDERAL!',
+            ),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível consultar os dados do CNPJ na Receita Federal.')),
+        );
+      }
+    }
   }
 
   @override
@@ -485,15 +544,31 @@ class _LicitacaoFormPageState extends State<LicitacaoFormPage> {
               flex: 2,
               child: TextFormField(
                 controller: _cnpjController,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'CNPJ DO FORNECEDOR',
                   hintText: '00.000.000/0001-00',
+                  suffixIcon: IconButton(
+                    icon: _isConsultingCnpj
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.search, color: GmiColors.primaryBlue),
+                    onPressed: _isConsultingCnpj ? null : _consultarCnpj,
+                    tooltip: 'Consultar CNPJ na Receita Federal',
+                  ),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
+        CndRegularidadeWidget(
+          cndData: _cndData,
+          onChanged: (updated) => setState(() => _cndData = updated),
+        ),
+        const SizedBox(height: 16),
 
         // Linha 4: Contrato, Vencimento
         Row(
@@ -673,6 +748,51 @@ class _LicitacaoFormPageState extends State<LicitacaoFormPage> {
           label: 'DOCUMENTAÇÃO / ANEXOS (GED NO FIREBASE STORAGE)',
           initialUrl: _anexoUrlController.text,
           initialFileName: _anexoNomeController.text,
+          onFilePicked: (file) async {
+            final messenger = ScaffoldMessenger.of(context);
+            final analyzer = OcrDocumentAnalyzerService();
+            final extracted = await analyzer.analyzeLicitacaoPdf(file: file);
+            setState(() {
+              if (extracted.numeroProcesso != null && _processoController.text.isEmpty) {
+                _processoController.text = extracted.numeroProcesso!;
+              }
+              if (extracted.fornecedorNome != null && _fornecedorController.text.isEmpty) {
+                _fornecedorController.text = extracted.fornecedorNome!;
+              }
+              if (extracted.fornecedorCnpj != null && _cnpjController.text.isEmpty) {
+                _cnpjController.text = extracted.fornecedorCnpj!;
+              }
+              if (extracted.numeroContrato != null && _contratoController.text.isEmpty) {
+                _contratoController.text = extracted.numeroContrato!;
+              }
+              if (extracted.valorEstimado != null && _valorEstimadoController.text.isEmpty) {
+                _valorEstimadoController.text = extracted.valorEstimado!.toStringAsFixed(2);
+              }
+              if (extracted.valorHomologado != null && _valorHomologadoController.text.isEmpty) {
+                _valorHomologadoController.text = extracted.valorHomologado!.toStringAsFixed(2);
+              }
+              if (extracted.objeto != null && _objetoController.text.isEmpty) {
+                _objetoController.text = extracted.objeto!;
+              }
+              if (extracted.modalidade != null) {
+                _modalidade = extracted.modalidade!;
+              }
+              if (extracted.dataAbertura != null) {
+                _dataAbertura = extracted.dataAbertura;
+              }
+              if (extracted.dataHomologacao != null) {
+                _dataHomologacao = extracted.dataHomologacao;
+              }
+            });
+            if (mounted) {
+              messenger.showSnackBar(
+                const SnackBar(
+                  content: Text('✨ Dados do edital extraídos e preenchidos automaticamente pela Inteligência Artificial!'),
+                  duration: Duration(seconds: 4),
+                ),
+              );
+            }
+          },
           onUploaded: (res) {
             setState(() {
               _anexoUrlController.text = res.downloadUrl;

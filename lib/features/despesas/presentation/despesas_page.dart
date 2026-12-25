@@ -3,6 +3,9 @@ import 'package:intl/intl.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/theme/gmi_theme.dart';
 import '../../../core/utils/csv_exporter.dart';
+import '../../../core/utils/document_launcher.dart';
+import '../../../core/utils/gmi_document_pdf_generator.dart';
+import '../../../core/widgets/gmi_compact_date_range_picker.dart';
 import '../../licitacoes/data/licitacoes_repository.dart';
 import '../data/despesas_repository.dart';
 import '../domain/despesa.dart';
@@ -33,11 +36,23 @@ class _DespesasPageState extends State<DespesasPage> {
   final _dateFormat = DateFormat('dd/MM/yyyy');
 
   String _statusFilter = 'Todos';
+  DateTimeRange? _selectedDateRange;
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDateRange() async {
+    final picked = await showGmiCompactDateRangePicker(
+      context: context,
+      initialRange: _selectedDateRange,
+    );
+
+    if (picked != null) {
+      setState(() => _selectedDateRange = picked);
+    }
   }
 
   Future<void> _exportarCsv(List<Despesa> items) async {
@@ -163,16 +178,28 @@ class _DespesasPageState extends State<DespesasPage> {
                   _DetailLine('Data de Vencimento', _dateFormat.format(item.dataVencimento!)),
                 if (item.descricaoHist.isNotEmpty)
                   _DetailLine('Histórico', item.descricaoHist),
-                if (item.anexoUrl.isNotEmpty)
-                  _DetailLine(
-                    'Anexo Comprobatório',
-                    '${item.anexoNome.isNotEmpty ? item.anexoNome : "Documento PDF"}\n${item.anexoUrl}',
+                if (item.anexoUrl.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ElevatedButton.icon(
+                    onPressed: () => DocumentLauncher.openUrl(item.anexoUrl),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: Text(
+                      item.anexoNome.isNotEmpty
+                          ? 'Abrir Comprovante: ${item.anexoNome}'
+                          : 'Visualizar / Baixar Nota Fiscal (PDF)',
+                    ),
                   ),
+                ],
               ],
             ),
           ),
         ),
         actions: [
+          ElevatedButton.icon(
+            onPressed: () => GmiDocumentPdfGenerator.generateAndPrintEmpenhoPdf(despesa: item),
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Imprimir Empenho Oficial (PDF)'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Fechar'),
@@ -210,7 +237,13 @@ class _DespesasPageState extends State<DespesasPage> {
 
           final matchesStatus = _statusFilter == 'Todos' || item.status == _statusFilter;
 
-          return matchesSearch && matchesStatus;
+          final dateToCompare = item.dataEmissao ?? item.createdAt;
+          final matchesDate = _selectedDateRange == null ||
+              (dateToCompare != null &&
+                  dateToCompare.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) &&
+                  dateToCompare.isBefore(_selectedDateRange!.end.add(const Duration(days: 1))));
+
+          return matchesSearch && matchesStatus && matchesDate;
         }).toList();
 
         // Calculando totais KPI
@@ -319,40 +352,110 @@ class _DespesasPageState extends State<DespesasPage> {
                 const SizedBox(height: 16),
 
                 // Search Bar & Filter Chips
-                Row(
+                Column(
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          hintText: 'Buscar por número de empenho, credor, CNPJ/CPF, elemento...',
-                          prefixIcon: const Icon(Icons.search),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {});
-                                  },
-                                )
-                              : null,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                              hintText: 'Buscar por número de empenho, credor, CNPJ/CPF, elemento...',
+                              prefixIcon: const Icon(Icons.search),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 12),
+                        Wrap(
+                          spacing: 6,
+                          children: ['Todos', ...DespesaStatus.all].map((status) {
+                            final isSelected = _statusFilter == status;
+                            return ChoiceChip(
+                              label: Text(status),
+                              selected: isSelected,
+                              onSelected: (val) {
+                                if (val) setState(() => _statusFilter = status);
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(height: 10),
                     Wrap(
-                      spacing: 6,
-                      children: ['Todos', ...DespesaStatus.all].map((status) {
-                        final isSelected = _statusFilter == status;
-                        return ChoiceChip(
-                          label: Text(status),
-                          selected: isSelected,
-                          onSelected: (val) {
-                            if (val) setState(() => _statusFilter = status);
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (_selectedDateRange == null)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: _pickDateRange,
+                            icon: const Icon(Icons.calendar_today, size: 16),
+                            label: const Text('Período'),
+                          )
+                        else
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: const Icon(Icons.calendar_today, size: 14, color: GmiColors.primaryBlue),
+                            label: Text(
+                              '${_dateFormat.format(_selectedDateRange!.start)} - ${_dateFormat.format(_selectedDateRange!.end)}',
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                            ),
+                            onDeleted: () => setState(() => _selectedDateRange = null),
+                          ),
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Este Mês', style: TextStyle(fontSize: 12)),
+                          onPressed: () {
+                            final now = DateTime.now();
+                            setState(() {
+                              _selectedDateRange = DateTimeRange(
+                                start: DateTime(now.year, now.month, 1),
+                                end: DateTime(now.year, now.month + 1, 0),
+                              );
+                            });
                           },
-                        );
-                      }).toList(),
+                        ),
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Mês Anterior', style: TextStyle(fontSize: 12)),
+                          onPressed: () {
+                            final now = DateTime.now();
+                            setState(() {
+                              _selectedDateRange = DateTimeRange(
+                                start: DateTime(now.year, now.month - 1, 1),
+                                end: DateTime(now.year, now.month, 0),
+                              );
+                            });
+                          },
+                        ),
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('2026', style: TextStyle(fontSize: 12)),
+                          onPressed: () {
+                            setState(() {
+                              _selectedDateRange = DateTimeRange(
+                                start: DateTime(2026, 1, 1),
+                                end: DateTime(2026, 12, 31),
+                              );
+                            });
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),

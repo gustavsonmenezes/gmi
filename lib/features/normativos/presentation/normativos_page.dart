@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/theme/gmi_theme.dart';
 import '../../../core/utils/csv_exporter.dart';
+import '../../../core/utils/document_launcher.dart';
+import '../../../core/widgets/gmi_compact_date_range_picker.dart';
 import '../../licitacoes/data/licitacoes_repository.dart';
 import '../data/normativos_repository.dart';
 import '../domain/normativo.dart';
@@ -30,11 +32,23 @@ class _NormativosPageState extends State<NormativosPage> {
 
   String _tipoFilter = 'Todos';
   String _statusFilter = 'Todos';
+  DateTimeRange? _selectedDateRange;
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickDateRange() async {
+    final picked = await showGmiCompactDateRangePicker(
+      context: context,
+      initialRange: _selectedDateRange,
+    );
+
+    if (picked != null) {
+      setState(() => _selectedDateRange = picked);
+    }
   }
 
   Future<void> _exportarCsv(List<Normativo> items) async {
@@ -158,9 +172,14 @@ class _NormativosPageState extends State<NormativosPage> {
                 ],
                 if (item.anexoUrl.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  _DetailLine(
-                    'Documento Oficial',
-                    '${item.anexoNome.isNotEmpty ? item.anexoNome : "Diário Oficial PDF"}\n${item.anexoUrl}',
+                  ElevatedButton.icon(
+                    onPressed: () => DocumentLauncher.openUrl(item.anexoUrl),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: Text(
+                      item.anexoNome.isNotEmpty
+                          ? 'Abrir Diário Oficial: ${item.anexoNome}'
+                          : 'Visualizar / Baixar Diário Oficial (PDF)',
+                    ),
                   ),
                 ],
               ],
@@ -205,7 +224,13 @@ class _NormativosPageState extends State<NormativosPage> {
           final matchesTipo = _tipoFilter == 'Todos' || item.tipo == _tipoFilter;
           final matchesStatus = _statusFilter == 'Todos' || item.status == _statusFilter;
 
-          return matchesSearch && matchesTipo && matchesStatus;
+          final dateToCompare = item.dataPublicacao ?? item.createdAt;
+          final matchesDate = _selectedDateRange == null ||
+              (dateToCompare != null &&
+                  dateToCompare.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) &&
+                  dateToCompare.isBefore(_selectedDateRange!.end.add(const Duration(days: 1))));
+
+          return matchesSearch && matchesTipo && matchesStatus && matchesDate;
         }).toList();
 
         // Calculando KPIs
@@ -371,6 +396,27 @@ class _NormativosPageState extends State<NormativosPage> {
                               ),
                             );
                           }),
+                          const SizedBox(width: 12),
+                          if (_selectedDateRange == null)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: _pickDateRange,
+                              icon: const Icon(Icons.calendar_today, size: 16),
+                              label: const Text('Período'),
+                            )
+                          else
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              avatar: const Icon(Icons.calendar_today, size: 14, color: GmiColors.primaryBlue),
+                              label: Text(
+                                '${_dateFormat.format(_selectedDateRange!.start)} - ${_dateFormat.format(_selectedDateRange!.end)}',
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                              ),
+                              onDeleted: () => setState(() => _selectedDateRange = null),
+                            ),
                         ],
                       ),
                     ),

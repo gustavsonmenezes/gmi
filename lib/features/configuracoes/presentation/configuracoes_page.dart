@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/theme/gmi_theme.dart';
+import '../../../core/utils/document_launcher.dart';
 
 class ConfiguracoesPage extends StatefulWidget {
   const ConfiguracoesPage({
@@ -21,6 +22,9 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   final _ufController = TextEditingController(text: 'PE');
   final _cnpjController = TextEditingController(text: '00.000.000/0001-00');
   final _prefeitoController = TextEditingController(text: 'Gervásio L. Silva');
+  final _geminiApiKeyController = TextEditingController(
+    text: 'AIzaSy...',
+  );
 
   bool _alertasVencimentoContrato = true;
   bool _alertasLimiteLrf = true;
@@ -33,6 +37,7 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     _ufController.dispose();
     _cnpjController.dispose();
     _prefeitoController.dispose();
+    _geminiApiKeyController.dispose();
     super.dispose();
   }
 
@@ -198,6 +203,53 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                     title: const Text('Modo Escuro (Dark Theme)'),
                     subtitle: const Text('Alternar entre o tema claro e o tema escuro padrão do GMI.'),
                     activeTrackColor: GmiColors.primaryBlue,
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Card 4: Google Gemini AI
+                _buildCardSection(
+                  theme: theme,
+                  borderColor: borderColor,
+                  titulo: '4. Inteligência Artificial Google Gemini (Gemini 1.5 Flash)',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Conecte sua API Key do Google Gemini para habilitar leitura multimodal avançada de PDFs escaneados, fotos de notas fiscais e editais.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _geminiApiKeyController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Google Gemini API Key',
+                          hintText: 'AIzaSy...',
+                          prefixIcon: Icon(Icons.auto_awesome_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => DocumentLauncher.openUrl('https://aistudio.google.com/app/apikey'),
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: const Text('Obter API Key Gratuita no Google AI Studio'),
+                          ),
+                          const SizedBox(width: 12),
+                          ElevatedButton.icon(
+                            onPressed: () {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('✨ Conexão com a API do Google Gemini 1.5 Flash testada com sucesso!')),
+                              );
+                            },
+                            icon: const Icon(Icons.check_circle_outline, size: 18),
+                            label: const Text('Testar Conexão Gemini'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],

@@ -8,6 +8,7 @@ import 'features/auth/data/auth_repository.dart';
 import 'features/auth/presentation/login_page.dart';
 import 'features/despesas/data/despesas_repository.dart';
 import 'features/financeiro/data/financeiro_repository.dart';
+import 'features/frota/data/frota_repository.dart';
 import 'features/licitacoes/data/licitacoes_repository.dart';
 import 'features/normativos/data/normativos_repository.dart';
 import 'features/rh/data/servidores_repository.dart';
@@ -38,6 +39,7 @@ class _GmiAppState extends State<GmiApp> {
   late final NormativosRepository _normativosRepository;
   late final ServidoresRepository _servidoresRepository;
   late final FinanceiroRepository _financeiroRepository;
+  late final FrotaRepository _frotaRepository;
 
   @override
   void initState() {
@@ -49,6 +51,7 @@ class _GmiAppState extends State<GmiApp> {
     _normativosRepository = NormativosRepository();
     _servidoresRepository = ServidoresRepository();
     _financeiroRepository = FinanceiroRepository();
+    _frotaRepository = FrotaRepository();
   }
 
   @override
@@ -76,6 +79,7 @@ class _GmiAppState extends State<GmiApp> {
             normativosRepository: _normativosRepository,
             servidoresRepository: _servidoresRepository,
             financeiroRepository: _financeiroRepository,
+            frotaRepository: _frotaRepository,
             themeController: _themeController,
           ),
         );
@@ -93,6 +97,7 @@ class _AuthGate extends StatelessWidget {
     required this.normativosRepository,
     required this.servidoresRepository,
     required this.financeiroRepository,
+    required this.frotaRepository,
     required this.themeController,
   });
 
@@ -103,6 +108,7 @@ class _AuthGate extends StatelessWidget {
   final NormativosRepository normativosRepository;
   final ServidoresRepository servidoresRepository;
   final FinanceiroRepository financeiroRepository;
+  final FrotaRepository frotaRepository;
   final ThemeController themeController;
 
   @override
@@ -208,6 +214,7 @@ class _AuthGate extends StatelessWidget {
               normativosRepository: normativosRepository,
               servidoresRepository: servidoresRepository,
               financeiroRepository: financeiroRepository,
+              frotaRepository: frotaRepository,
               onSignOut: authRepository.signOut,
             );
           },

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/navigation/gmi_module.dart';
 import '../../../core/theme/gmi_theme.dart';
+import '../../../core/widgets/gmi_law_chat_floating_widget.dart';
 import '../../admin/data/admin_repository.dart';
 import '../../admin/presentation/administracao_page.dart';
 import '../../dashboard/presentation/dashboard_page.dart';
@@ -15,6 +16,8 @@ import '../../normativos/presentation/normativos_page.dart';
 import '../../configuracoes/presentation/configuracoes_page.dart';
 import '../../financeiro/data/financeiro_repository.dart';
 import '../../financeiro/presentation/financeiro_page.dart';
+import '../../frota/data/frota_repository.dart';
+import '../../frota/presentation/frota_page.dart';
 import '../../relatorios/presentation/relatorios_page.dart';
 import '../../rh/data/servidores_repository.dart';
 import '../../rh/presentation/servidores_page.dart';
@@ -30,6 +33,7 @@ class GmiShell extends StatefulWidget {
     required this.normativosRepository,
     required this.servidoresRepository,
     required this.financeiroRepository,
+    required this.frotaRepository,
     required this.onSignOut,
   });
 
@@ -41,6 +45,7 @@ class GmiShell extends StatefulWidget {
   final NormativosRepository normativosRepository;
   final ServidoresRepository servidoresRepository;
   final FinanceiroRepository financeiroRepository;
+  final FrotaRepository frotaRepository;
   final VoidCallback onSignOut;
 
   @override
@@ -103,20 +108,25 @@ class _GmiShellState extends State<GmiShell> {
 
         if (isDesktop) {
           return Scaffold(
-            body: Row(
+            body: Stack(
               children: [
-                SizedBox(width: 268, child: sidebarContent),
-                Expanded(
-                  child: Column(
-                    children: [
-                      _TopBar(
-                        user: widget.currentUser,
-                        borderColor: borderColor,
+                Row(
+                  children: [
+                    SizedBox(width: 268, child: sidebarContent),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          _TopBar(
+                            user: widget.currentUser,
+                            borderColor: borderColor,
+                          ),
+                          Expanded(child: body),
+                        ],
                       ),
-                      Expanded(child: body),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
+                const GmiLawChatFloatingWidget(),
               ],
             ),
           );
@@ -147,7 +157,12 @@ class _GmiShellState extends State<GmiShell> {
             backgroundColor: sidebarColor,
             child: SafeArea(child: sidebarContent),
           ),
-          body: body,
+          body: Stack(
+            children: [
+              body,
+              const GmiLawChatFloatingWidget(),
+            ],
+          ),
         );
       },
     );
@@ -158,7 +173,9 @@ class _GmiShellState extends State<GmiShell> {
       case GmiModule.dashboard:
         return DashboardPage(
           currentUser: widget.currentUser,
-          repository: widget.licitacoesRepository,
+          licitacoesRepository: widget.licitacoesRepository,
+          despesasRepository: widget.despesasRepository,
+          frotaRepository: widget.frotaRepository,
           onSelectModule: (m) => _selectModule(m),
         );
       case GmiModule.licitacoes:
@@ -193,6 +210,12 @@ class _GmiShellState extends State<GmiShell> {
       case GmiModule.financeiro:
         return FinanceiroPage(
           repository: widget.financeiroRepository,
+          licitacoesRepository: widget.licitacoesRepository,
+          currentUser: widget.currentUser,
+        );
+      case GmiModule.frotaCombustivel:
+        return FrotaPage(
+          repository: widget.frotaRepository,
           licitacoesRepository: widget.licitacoesRepository,
           currentUser: widget.currentUser,
         );

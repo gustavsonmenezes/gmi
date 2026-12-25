@@ -37,6 +37,11 @@ enum GmiModule {
     description: 'Execução orçamentária, receitas, despesas e saldos.',
     icon: Icons.account_balance_wallet_outlined,
   ),
+  frotaCombustivel(
+    label: 'Frota & Combustível',
+    description: 'Veículos municipais, cotas de abastecimento e média KM/L.',
+    icon: Icons.local_gas_station_outlined,
+  ),
   relatorios(
     label: 'Relatórios',
     description: 'Relatórios gerenciais, LRF e prestações de contas.',

@@ -11,6 +11,7 @@ class DocumentUploaderWidget extends StatefulWidget {
     required this.initialFileName,
     required this.onUploaded,
     required this.onRemoved,
+    this.onFilePicked,
     this.storageService,
     this.label = 'DOCUMENTAÇÃO / ANEXOS',
   });
@@ -19,6 +20,7 @@ class DocumentUploaderWidget extends StatefulWidget {
   final String initialUrl;
   final String initialFileName;
   final ValueChanged<DocumentUploadResult> onUploaded;
+  final ValueChanged<PlatformFile>? onFilePicked;
   final VoidCallback onRemoved;
   final DocumentStorageService? storageService;
   final String label;
@@ -56,6 +58,7 @@ class _DocumentUploaderWidgetState extends State<DocumentUploaderWidget> {
       if (selectedFiles.isEmpty) return;
 
       final file = selectedFiles.first;
+      widget.onFilePicked?.call(file);
 
       setState(() => _isUploading = true);
 

@@ -342,6 +342,30 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /despesas/{despesaId} {
+      allow read, write: if isActiveStaff();
+    }
+
+    match /normativos/{normativoId} {
+      allow read, write: if isActiveStaff();
+    }
+
+    match /servidores/{servidorId} {
+      allow read, write: if isActiveStaff();
+    }
+
+    match /financeiro_lancamentos/{lancamentoId} {
+      allow read, write: if isActiveStaff();
+    }
+
+    match /frota_veiculos/{veiculoId} {
+      allow read, write: if isActiveStaff();
+    }
+
+    match /frota_abastecimentos/{abastecimentoId} {
+      allow read, write: if isActiveStaff();
+    }
+
     // Default deny for everything else
     match /{document=**} {
       allow read, write: if false;

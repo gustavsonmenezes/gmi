@@ -14,14 +14,9 @@ class DefaultFirebaseOptions {
       case TargetPlatform.macOS:
       case TargetPlatform.windows:
       case TargetPlatform.linux:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions não foi configurado para esta plataforma. '
-          'Registre o app no Firebase ou execute flutterfire configure.',
-        );
+        return web;
       default:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions não suporta esta plataforma.',
-        );
+        return web;
     }
   }
 
